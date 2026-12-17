@@ -1,0 +1,8 @@
+node_modules/
+bobizasession/
+auth_info/
+session/
+.env
+*.log
+npm-debug.log.txt
+.local/
