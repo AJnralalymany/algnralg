@@ -10,7 +10,7 @@ import moment from 'moment-timezone';
 
 // رقم واتساب الذي تريد ربط البوت به
 // غيّر الرقم عند الحاجة، مع مفتاح الدولة وبدون علامة +
-global.pairingNumber = '967776050874';
+global.pairingNumber = '994402338490';
 
 global.owner = [
   ['994402338490', 'بوت الجنرال١²', true],
@@ -33,7 +33,7 @@ global.owner = [
 ];
 
 global.suittag = ['994402338490'];
-global.prems = ['967714460424'];
+global.prems = ['994402338490'];
 
 global.packname = '亗『بوت الجنرال١²』亗';
 global.author = 'ミلاتسرق حقوقي 彡';
