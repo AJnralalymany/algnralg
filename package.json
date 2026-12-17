@@ -40,7 +40,6 @@
     "@brandond/findthelyrics": "^2.0.5",
     "@green-code/music-track-data": "^2.0.3",
     "@hapi/boom": "^10.0.1",
-    "@sasmeee/igdl": "npm:@sasmeee/igdl",
     "@sefinek/google-tts-api": "*",
     "@shineiichijo/marika": "^2.0.6",
     "@vitalets/google-translate-api": "^8.0.0",
