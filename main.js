@@ -143,9 +143,7 @@ const connectionOptions = {
 
 global.conn = makeWASocket(connectionOptions);
 
-// Attach connection event handler immediately
-conn.connectionUpdate = connectionUpdate.bind(global.conn);
-conn.ev.on('connection.update', conn.connectionUpdate);
+// connection.update listener is registered inside reloadHandler after handlers are initialized.
 
     if (pairingCode && !conn.authState.creds.registered) {
         if (useMobile) throw new Error('Can t use a pairing code with the Mobile API')
@@ -189,17 +187,25 @@ if (!opts['test']) {
   if (global.db) {
     setInterval(async () => {
       if (global.db.data) await global.db.write();
-      if (opts['autocleartmp'] && (global.support || {}).find) (tmp = [os.tmpdir(), 'tmp', 'jadibts'], tmp.forEach((filename) => cp.spawn('find', [filename, '-amin', '3', '-type', 'f', '-delete'])));
+      if (opts['autocleartmp'] && (global.support || {}).find) {
+        const tmpPaths = [tmpdir(), join(__dirname, 'tmp'), join(__dirname, 'jadibts')];
+        for (const filename of tmpPaths) spawn('find', [filename, '-amin', '3', '-type', 'f', '-delete']);
+      }
     }, 30 * 1000);
   }
 }
 
-if (opts['server']) (await import('./server.js')).default(global.conn, PORT);
+if (process.env.PORT || opts['server']) {
+  (await import('./server.js')).default(global.conn, PORT);
+}
 
 function clearTmp() {
   const tmp = [join(__dirname, './tmp')];
   const filename = [];
-  tmp.forEach((dirname) => readdirSync(dirname).forEach((file) => filename.push(join(dirname, file))));
+  tmp.forEach((dirname) => {
+    if (!existsSync(dirname)) return;
+    readdirSync(dirname).forEach((file) => filename.push(join(dirname, file)));
+  });
   return filename.map((file) => {
     const stats = statSync(file);
     if (stats.isFile() && (Date.now() - stats.mtimeMs >= 1000 * 60 * 3)) return unlinkSync(file); // 3 minutes
@@ -332,15 +338,14 @@ global.reloadHandler = async function(restatConn) {
     global.conn = makeWASocket(connectionOptions, {chats: oldChats});
     isInit = true;
   }
-  if (!isInit) {
-    conn.ev.off('messages.upsert', conn.handler);
-    conn.ev.off('group-participants.update', conn.participantsUpdate);
-    conn.ev.off('groups.update', conn.groupsUpdate);
-    conn.ev.off('message.delete', conn.onDelete);
-    conn.ev.off('call', conn.onCall);
-    conn.ev.off('connection.update', conn.connectionUpdate);
-    conn.ev.off('creds.update', conn.credsUpdate);
-  }
+  // Remove any previous listeners before registering the current socket handlers.
+  if (conn.handler) conn.ev.off('messages.upsert', conn.handler);
+  if (conn.participantsUpdate) conn.ev.off('group-participants.update', conn.participantsUpdate);
+  if (conn.groupsUpdate) conn.ev.off('groups.update', conn.groupsUpdate);
+  if (conn.onDelete) conn.ev.off('message.delete', conn.onDelete);
+  if (conn.onCall) conn.ev.off('call', conn.onCall);
+  if (conn.connectionUpdate) conn.ev.off('connection.update', conn.connectionUpdate);
+  if (conn.credsUpdate) conn.ev.off('creds.update', conn.credsUpdate);
 
   conn.welcome = '👋 ¡Welcome/to!\n@user';
   conn.bye = '👋 ¡See you later!\n@user';
@@ -484,21 +489,9 @@ setInterval(async () => {
   const a = await clearTmp();
   //console.log(chalk.cyanBright(`\n▣───────────[ 𝙰𝚄𝚃𝙾𝙲𝙻𝙴𝙰𝚁TMP ]──────────────···\n│\n▣─❧ 𝙰𝚁𝙲𝙷𝙸𝚅𝙾𝚂 𝙴𝙻𝙸𝙼𝙸𝙽𝙰𝙳𝙾𝚂 ✅\n│\n▣───────────────────────────────────────···\n`));
 }, 180000);
-setInterval(async () => {
-  if (stopped === 'close' || !conn || !conn.user) return;
-  await purgeSession();
-  //console.log(chalk.cyanBright(`\n▣────────[ AUTOPURGESESSIONS ]───────────···\n│\n▣─❧ ARCHIVOS ELIMINADOS ✅\n│\n▣────────────────────────────────────···\n`));
-}, 1000 * 60 * 60);
-setInterval(async () => {
-  if (stopped === 'close' || !conn || !conn.user) return;
-  await purgeSessionSB();
-  //console.log(chalk.cyanBright(`\n▣────────[ AUTO_PURGE_SESSIONS_SUB-BOTS ]───────────···\n│\n▣─❧ ARCHIVOS ELIMINADOS ✅\n│\n▣────────────────────────────────────···\n`));
-}, 1000 * 60 * 60);
-setInterval(async () => {
-  if (stopped === 'close' || !conn || !conn.user) return;
-  await purgeOldFiles();
-  //console.log(chalk.cyanBright(`\n▣────────[ AUTO_PURGE_OLDFILES ]───────────···\n│\n▣─❧ ARCHIVOS ELIMINADOS ✅\n│\n▣────────────────────────────────────···\n`));
-}, 1000 * 60 * 60);
+// Do not automatically delete WhatsApp auth/session files.
+// Removing pre-key/session files can invalidate or destabilize the linked WhatsApp session.
+// The old purgeSession/purgeOldFiles timers are intentionally disabled.
 setInterval(async () => {
   if (stopped === 'close' || !conn || !conn.user) return;
   const _uptime = process.uptime() * 1000;
