@@ -372,7 +372,15 @@ global.reloadHandler = async function(restatConn) {
     const chats = Object.entries(conn.chats).filter(([jid, chat]) => !jid.endsWith('@g.us') && chat.isChats).map((v) => v[0]);
   }
 
-  conn.ev.on('messages.upsert', conn.handler);
+  conn.ev.on('messages.upsert', async (update) => {
+  console.log('📩 MESSAGE RECEIVED:', update.messages?.length, update.type);
+
+  try {
+    await conn.handler(update);
+  } catch (error) {
+    console.error('❌ HANDLER ERROR:', error);
+  }
+});
   conn.ev.on('group-participants.update', conn.participantsUpdate);
   conn.ev.on('groups.update', conn.groupsUpdate);
   conn.ev.on('message.delete', conn.onDelete);
