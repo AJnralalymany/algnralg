@@ -269,17 +269,12 @@ async function connectionUpdate(update) {
   const {connection, lastDisconnect, isNewLogin} = update;
   global.stopped = connection;
   if (isNewLogin) conn.isInit = true;
-  const code = lastDisconnect?.error?.output?.statusCode || lastDisconnect?.error?.output?.payload?.statusCode;
-  if (code && code !== DisconnectReason.loggedOut && conn?.ws.socket == null) {
-    await global.reloadHandler(true).catch(console.error);
-    //console.log(await global.reloadHandler(true).catch(console.error));
-    global.timestamp.connect = new Date;
-  }
   if (global.db.data == null) loadDatabase();
   if (update.qr != 0 && update.qr != undefined) {
     console.log(chalk.yellow('[😉] Scan the QR code or enter the pairing code in WhatsApp.'));
   }
-  if (connection == 'open') {
+  if (connection === 'open') {
+    global.timestamp.connect = new Date();
     console.log(chalk.yellow('[🌟] Connected successfully.'));
   }
 let reason = new Boom(lastDisconnect?.error)?.output?.statusCode;
@@ -338,8 +333,9 @@ global.reloadHandler = async function(restatConn) {
     global.conn = makeWASocket(connectionOptions, {chats: oldChats});
     isInit = true;
   }
-  // Remove any previous listeners before registering the current socket handlers.
-  if (conn.handler) conn.ev.off('messages.upsert', conn.handler);
+  // Remove previously registered listeners before registering the current socket handlers.
+  if (conn.messageUpsertListener) conn.ev.off('messages.upsert', conn.messageUpsertListener);
+  else if (conn.handler) conn.ev.off('messages.upsert', conn.handler);
   if (conn.participantsUpdate) conn.ev.off('group-participants.update', conn.participantsUpdate);
   if (conn.groupsUpdate) conn.ev.off('groups.update', conn.groupsUpdate);
   if (conn.onDelete) conn.ev.off('message.delete', conn.onDelete);
@@ -372,15 +368,16 @@ global.reloadHandler = async function(restatConn) {
     const chats = Object.entries(conn.chats).filter(([jid, chat]) => !jid.endsWith('@g.us') && chat.isChats).map((v) => v[0]);
   }
 
-  conn.ev.on('messages.upsert', async (update) => {
-  console.log('📩 MESSAGE RECEIVED:', update.messages?.length, update.type);
-
-  try {
-    await conn.handler(update);
-  } catch (error) {
-    console.error('❌ HANDLER ERROR:', error);
-  }
-});
+  // Keep a named message listener so it can be removed safely on reconnect/reload.
+  conn.messageUpsertListener = async (update) => {
+    console.log('📩 MESSAGE RECEIVED:', update.messages?.length, update.type);
+    try {
+      await conn.handler(update);
+    } catch (error) {
+      console.error('❌ HANDLER ERROR:', error);
+    }
+  };
+  conn.ev.on('messages.upsert', conn.messageUpsertListener);
   conn.ev.on('group-participants.update', conn.participantsUpdate);
   conn.ev.on('groups.update', conn.groupsUpdate);
   conn.ev.on('message.delete', conn.onDelete);
