@@ -23,7 +23,7 @@ import {Low, JSONFile} from 'lowdb';
 import {mongoDB, mongoDBV2} from './lib/mongoDB.js';
 import store from './lib/store.js';
 const {proto} = (await import('@whiskeysockets/baileys')).default;
-const {DisconnectReason, useMultiFileAuthState, MessageRetryMap, fetchLatestBaileysVersion, makeCacheableSignalKeyStore, jidNormalizedUser, PHONENUMBER_MCC} = await import('@whiskeysockets/baileys');
+const {DisconnectReason, useMultiFileAuthState, fetchLatestBaileysVersion, makeCacheableSignalKeyStore, jidNormalizedUser, PHONENUMBER_MCC} = await import('@whiskeysockets/baileys');
 import readline from 'readline';
 import NodeCache from 'node-cache';
 const {CONNECTING} = ws;
@@ -109,7 +109,7 @@ loadChatgptDB();
 
 global.authFile = `bobizasession`;
 const {state, saveState, saveCreds} = await useMultiFileAuthState(global.authFile);
-const msgRetryCounterMap = (MessageRetryMap) => { };
+const msgRetryCounterMap = {};
 const msgRetryCounterCache = new NodeCache()
 const {version} = await fetchLatestBaileysVersion();
 let phoneNumber = global.pairingNumber || global.botnumber
@@ -133,11 +133,11 @@ const connectionOptions = {
         getMessage: async (clave) => {
             let jid = jidNormalizedUser(clave.remoteJid)
             let msg = await store.loadMessage(jid, clave.id)
-            return msg?.message || ""
+            return msg?.message || undefined
         },
         msgRetryCounterCache,
         msgRetryCounterMap,
-        defaultQueryTimeoutMs: undefined,   
+        defaultQueryTimeoutMs: 60000,   
         version
 };
 
