@@ -23,8 +23,7 @@ import {Low, JSONFile} from 'lowdb';
 import {mongoDB, mongoDBV2} from './lib/mongoDB.js';
 import store from './lib/store.js';
 const {proto} = (await import('@whiskeysockets/baileys')).default;
-const {DisconnectReason, useMultiFileAuthState, fetchLatestBaileysVersion, makeCacheableSignalKeyStore, jidNormalizedUser, PHONENUMBER_MCC} = await import('@whiskeysockets/baileys');
-import readline from 'readline';
+const {DisconnectReason, useMultiFileAuthState, fetchLatestBaileysVersion, makeCacheableSignalKeyStore, jidNormalizedUser, Browsers} = await import('@whiskeysockets/baileys');
 import NodeCache from 'node-cache';
 const {CONNECTING} = ws;
 const {chain} = lodash;
@@ -81,7 +80,6 @@ global.loadDatabase = async function loadDatabase() {
 };
 loadDatabase();
 
-
 global.chatgpt = new Low(new JSONFile(path.join(__dirname, '/db/chatgpt.json')));
 global.loadChatgptDB = async function loadChatgptDB() {
   if (global.chatgpt.READ) {
@@ -112,18 +110,16 @@ const {state, saveState, saveCreds} = await useMultiFileAuthState(global.authFil
 const msgRetryCounterMap = {};
 const msgRetryCounterCache = new NodeCache()
 const {version} = await fetchLatestBaileysVersion();
-let phoneNumber = process.env.BOT_NUMBER || global.pairingNumber || global.botnumber
+let phoneNumber = process.env.BOT_NUMBER || process.env.PAIRING_NUMBER || global.pairingNumber || global.botnumber || global.info?.pairingNumber || '967737650994'
 
-const pairingCode = !!phoneNumber || process.argv.includes("--pairing-code")
+const pairingCode = process.argv.includes("code") || process.argv.includes("--pairing-code") || !!phoneNumber
 const useMobile = process.argv.includes("--mobile")
-const rl = readline.createInterface({ input: process.stdin, output: process.stdout })
-const question = (texto) => new Promise((resolver) => rl.question(texto, resolver))
 
 const connectionOptions = {
         logger: pino({ level: 'silent' }),
         printQRInTerminal: !pairingCode, 
         mobile: useMobile, 
-        browser: ['Chrome (Linux)', '', ''],
+        browser: Browsers.ubuntu('Chrome'),
         auth: {
             creds: state.creds,
             keys: makeCacheableSignalKeyStore(state.keys, Pino({ level: "fatal" }).child({ level: "fatal" })),
@@ -143,42 +139,26 @@ const connectionOptions = {
 
 global.conn = makeWASocket(connectionOptions);
 
-// connection.update listener is registered inside reloadHandler after handlers are initialized.
-
     if (pairingCode && !conn.authState.creds.registered) {
         if (useMobile) throw new Error('Can t use a pairing code with the Mobile API')
 
-        let numeroTelefono
-        if (!!phoneNumber) {
-            numeroTelefono = phoneNumber.replace(/[^0-9]/g, '')
-
-            if (!Object.keys(PHONENUMBER_MCC).some(v => numeroTelefono.startsWith(v))) {
-                console.log(chalk.bgBlack(chalk.redBright("Start with the country code of your WhatsApp number.\nExample: +212605784394")))
-                process.exit(0)
-            }
-        } else {
-            numeroTelefono = await question(chalk.bgBlack(chalk.greenBright(`Please write your WhatsApp number.\nExample:+212605784394 : `)))
-            numeroTelefono = numeroTelefono.replace(/[^0-9]/g, '')
-            if (!Object.keys(PHONENUMBER_MCC).some(v => numeroTelefono.startsWith(v))) {
-                console.log(chalk.bgBlack(chalk.redBright("Start with the country code of your WhatsApp number.\nExample: +212605784394")))
-
-                numeroTelefono = await question(chalk.bgBlack(chalk.greenBright(`Please write your WhatsApp number.\nExample: +212605784394 : `)))
-                numeroTelefono = numeroTelefono.replace(/[^0-9]/g, '')
-                rl.close()
-            }
-        }
+        let numeroTelefono = String(phoneNumber).replace(/[^0-9]/g, '')
+        console.log(chalk.bgBlack(chalk.greenBright(`Pairing Number: ${numeroTelefono}`)))
 
         setTimeout(async () => {
-            let codigo = await conn.requestPairingCode(numeroTelefono)
-            codigo = codigo?.match(/.{1,4}/g)?.join("-") || codigo
-            console.log(chalk.black(chalk.bgGreen(`Your pairing code: `)), chalk.black(chalk.white(codigo)))
-        }, 3000)
+            try {
+                let codigo = await conn.requestPairingCode(numeroTelefono)
+                codigo = codigo?.match(/.{1,4}/g)?.join("-") || codigo
+                console.log(chalk.black(chalk.bgGreen(`Your pairing code: `)), chalk.black(chalk.white(codigo)))
+            } catch (e) {
+                console.log(chalk.bgBlack(chalk.redBright(`Failed to get pairing code: ${e.message}`)))
+            }
+        }, 5000)
     }
 
 conn.isInit = false;
 conn.well = false;
 
-// Setup handlers immediately after socket creation
 await new Promise(resolve => setTimeout(resolve, 500));
 
 conn.logger.info(`[ 😁 ] Charging...\n`);
@@ -208,7 +188,7 @@ function clearTmp() {
   });
   return filename.map((file) => {
     const stats = statSync(file);
-    if (stats.isFile() && (Date.now() - stats.mtimeMs >= 1000 * 60 * 3)) return unlinkSync(file); // 3 minutes
+    if (stats.isFile() && (Date.now() - stats.mtimeMs >= 1000 * 60 * 3)) return unlinkSync(file);
     return false;
   });
 }
@@ -217,7 +197,7 @@ function purgeSession() {
 let prekey = []
 let directorio = readdirSync("./bobizasession")
 let filesFolderPreKeys = directorio.filter(file => {
-return file.startsWith('pre-key-') /*|| file.startsWith('session-') || file.startsWith('sender-') || file.startsWith('app-') */
+return file.startsWith('pre-key-')
 })
 prekey = [...prekey, ...filesFolderPreKeys]
 filesFolderPreKeys.forEach(files => {
@@ -281,7 +261,6 @@ let reason = new Boom(lastDisconnect?.error)?.output?.statusCode;
 if (connection === 'close') {
     if (reason === DisconnectReason.badSession) {
         conn.logger.error(`[ ⚠ ]Incorrect session, please delete the folder ${global.authFile} and scan again.`);
-        //process.exit();
     } else if (reason === DisconnectReason.connectionClosed) {
         conn.logger.warn(`[ ⚠ ] Connection closed, reconnecting...`);
         await global.reloadHandler(true).catch(console.error);
@@ -290,10 +269,8 @@ if (connection === 'close') {
         await global.reloadHandler(true).catch(console.error);
     } else if (reason === DisconnectReason.connectionReplaced) {
         conn.logger.error(`[ ⚠ ] Connection replaced, another new session has been opened. Please log out of the current session first.`);
-        //process.exit();
     } else if (reason === DisconnectReason.loggedOut) {
         conn.logger.error(`[ ⚠ ] Connection closed, please delete the folder ${global.authFile} and scan again.`);
-        //process.exit();
     } else if (reason === DisconnectReason.restartRequired) {
         conn.logger.info(`[ ⚠ ] Reboot required, restart the server if you have any problems.`);
         await global.reloadHandler(true).catch(console.error);
@@ -305,7 +282,6 @@ if (connection === 'close') {
         await global.reloadHandler(true).catch(console.error);
     }
 }
-
 }
 
 process.on('uncaughtException', console.error);
@@ -333,7 +309,6 @@ global.reloadHandler = async function(restatConn) {
     global.conn = makeWASocket(connectionOptions, {chats: oldChats});
     isInit = true;
   }
-  // Remove previously registered listeners before registering the current socket handlers.
   if (conn.messageUpsertListener) conn.ev.off('messages.upsert', conn.messageUpsertListener);
   else if (conn.handler) conn.ev.off('messages.upsert', conn.handler);
   if (conn.participantsUpdate) conn.ev.off('group-participants.update', conn.participantsUpdate);
@@ -368,7 +343,6 @@ global.reloadHandler = async function(restatConn) {
     const chats = Object.entries(conn.chats).filter(([jid, chat]) => !jid.endsWith('@g.us') && chat.isChats).map((v) => v[0]);
   }
 
-  // Keep a named message listener so it can be removed safely on reconnect/reload.
   conn.messageUpsertListener = async (update) => {
     console.log('📩 MESSAGE RECEIVED:', update.messages?.length, update.type);
     try {
@@ -387,36 +361,6 @@ global.reloadHandler = async function(restatConn) {
   isInit = false;
   return true;
 };
-
-/*
-
-const pluginFolder = join(__dirname, './plugins');
-const pluginFilter = filename => /\.js$/.test(filename);
-global.plugins = {};
-
-async function filesInit(folder) {
-  for (let filename of readdirSync(folder).filter(pluginFilter)) {
-    try {
-      let file = join(folder, filename);
-      const module = await import(file);
-      global.plugins[file] = module.default || module;
-    } catch (e) {
-      console.error(e);
-      delete global.plugins[filename];
-    }
-  }
-
-  for (let subfolder of readdirSync(folder)) {
-    const subfolderPath = join(folder, subfolder);
-    if (statSync(subfolderPath).isDirectory()) {
-      await filesInit(subfolderPath);
-    }
-  }
-}
-
-await filesInit(pluginFolder).then(_ => Object.keys(global.plugins)).catch(console.error);
-
-*/
 
 const pluginFolder = global.__dirname(join(__dirname, './plugins/index'));
 const pluginFilter = (filename) => /\.js$/.test(filename);
@@ -492,11 +436,7 @@ async function _quickTest() {
 setInterval(async () => {
   if (stopped === 'close' || !conn || !conn.user) return;
   const a = await clearTmp();
-  //console.log(chalk.cyanBright(`\n▣───────────[ 𝙰𝚄𝚃𝙾𝙲𝙻𝙴𝙰𝚁TMP ]──────────────···\n│\n▣─❧ 𝙰𝚁𝙲𝙷𝙸𝚅𝙾𝚂 𝙴𝙻𝙸𝙼𝙸𝙽𝙰𝙳𝙾𝚂 ✅\n│\n▣───────────────────────────────────────···\n`));
 }, 180000);
-// Do not automatically delete WhatsApp auth/session files.
-// Removing pre-key/session files can invalidate or destabilize the linked WhatsApp session.
-// The old purgeSession/purgeOldFiles timers are intentionally disabled.
 setInterval(async () => {
   if (stopped === 'close' || !conn || !conn.user) return;
   const _uptime = process.uptime() * 1000;
