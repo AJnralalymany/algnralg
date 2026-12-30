@@ -258,6 +258,7 @@ async function connectionUpdate(update) {
     console.log(chalk.yellow('[🌟] Connected successfully.'));
   }
 let reason = new Boom(lastDisconnect?.error)?.output?.statusCode;
+console.log('CONNECTION UPDATE:', connection, 'reason:', reason, 'registered:', conn.authState.creds.registered);
 if (connection === 'close') {
     if (reason === DisconnectReason.badSession) {
         conn.logger.error(`[ ⚠ ]Incorrect session, please delete the folder ${global.authFile} and scan again.`);
@@ -372,12 +373,12 @@ async function filesInit() {
       const module = await import(file);
       global.plugins[filename] = module.default || module;
     } catch (e) {
-      conn.logger.error(e);
+      console.error('PLUGIN ERROR:', filename, e);
       delete global.plugins[filename];
     }
   }
 }
-filesInit().then((_) => Object.keys(global.plugins)).catch(console.error);
+filesInit().then((_) => console.log('PLUGINS LOADED:', Object.keys(global.plugins).length)).catch(console.error);
 
 global.reload = async (_ev, filename) => {
   if (pluginFilter(filename)) {
@@ -409,6 +410,7 @@ global.reload = async (_ev, filename) => {
 Object.freeze(global.reload);
 watch(pluginFolder, global.reload);
 await global.reloadHandler();
+console.log('HANDLER READY');
 async function _quickTest() {
   const test = await Promise.all([
     spawn('ffmpeg'),
