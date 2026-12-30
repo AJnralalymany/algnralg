@@ -28,10 +28,8 @@ import NodeCache from 'node-cache';
 const {CONNECTING} = ws;
 const {chain} = lodash;
 const PORT = process.env.PORT || process.env.SERVER_PORT || 3000;
-
 protoType();
 serialize();
-
 global.__filename = function filename(pathURL = import.meta.url, rmPrefix = platform !== 'win32') {
   return rmPrefix ? /file:\/\/\//.test(pathURL) ? fileURLToPath(pathURL) : pathURL : pathToFileURL(pathURL).toString();
 }; global.__dirname = function dirname(pathURL) {
@@ -39,21 +37,15 @@ global.__filename = function filename(pathURL = import.meta.url, rmPrefix = plat
 }; global.__require = function require(dir = import.meta.url) {
   return createRequire(dir);
 };
-
 global.API = (name, path = '/', query = {}, apikeyqueryname) => (name in global.APIs ? global.APIs[name] : name) + path + (query || apikeyqueryname ? '?' + new URLSearchParams(Object.entries({...query, ...(apikeyqueryname ? {[apikeyqueryname]: global.APIKeys[name in global.APIs ? global.APIs[name] : name]} : {})})) : '');
-
 global.timestamp = {start: new Date};
 global.videoList = [];
 global.videoListXXX = [];
-
 const __dirname = global.__dirname(import.meta.url);
-
 global.opts = new Object(yargs(process.argv.slice(2)).exitProcess(false).parse());
 global.prefix = new RegExp('^[' + (opts['prefix'] || '*/i!#$%+£¢€¥^°=¶∆×÷π√✓©®:;?&.\\-.@').replace(/[|\\{}()[\]^$+*?.\-\^]/g, '\\$&') + ']');
-
 global.db = new Low(/https?:\/\//.test(opts['db'] || '') ? new cloudDBAdapter(opts['db']) : new JSONFile(`${opts._[0] ? opts._[0] + '_' : ''}database.json`));
-
-global.DATABASE = global.db; 
+global.DATABASE = global.db;
 global.loadDatabase = async function loadDatabase() {
   if (global.db.READ) {
     return new Promise((resolve) => setInterval(async function() {
@@ -67,42 +59,28 @@ global.loadDatabase = async function loadDatabase() {
   global.db.READ = true;
   await global.db.read().catch(console.error);
   global.db.READ = null;
-  global.db.data = {
-    users: {},
-    chats: {},
-    stats: {},
-    msgs: {},
-    sticker: {},
-    settings: {},
-    ...(global.db.data || {}),
-  };
+  global.db.data = {users: {}, chats: {}, stats: {}, msgs: {}, sticker: {}, settings: {}, ...(global.db.data || {})};
   global.db.chain = chain(global.db.data);
 };
 loadDatabase();
-
 global.chatgpt = new Low(new JSONFile(path.join(__dirname, '/db/chatgpt.json')));
 global.loadChatgptDB = async function loadChatgptDB() {
   if (global.chatgpt.READ) {
-    return new Promise((resolve) =>
-      setInterval(async function() {
-        if (!global.chatgpt.READ) {
-          clearInterval(this);
-          resolve( global.chatgpt.data === null ? global.loadChatgptDB() : global.chatgpt.data );
-        }
-      }, 1 * 1000));
+    return new Promise((resolve) => setInterval(async function() {
+      if (!global.chatgpt.READ) {
+        clearInterval(this);
+        resolve(global.chatgpt.data === null ? global.loadChatgptDB() : global.chatgpt.data);
+      }
+    }, 1 * 1000));
   }
   if (global.chatgpt.data !== null) return;
   global.chatgpt.READ = true;
   await global.chatgpt.read().catch(console.error);
   global.chatgpt.READ = null;
-  global.chatgpt.data = {
-    users: {},
-    ...(global.chatgpt.data || {}),
-  };
+  global.chatgpt.data = {users: {}, ...(global.chatgpt.data || {})};
   global.chatgpt.chain = lodash.chain(global.chatgpt.data);
 };
 loadChatgptDB();
-
 global.authFile = `bobizasession`;
 const {state, saveState, saveCreds} = await useMultiFileAuthState(global.authFile);
 const msgRetryCounterMap = {};
@@ -112,71 +90,20 @@ let phoneNumber = process.env.BOT_NUMBER || process.env.PAIRING_NUMBER || global
 const pairingCode = process.argv.includes("code") || process.argv.includes("--pairing-code") || !!phoneNumber
 const useMobile = process.argv.includes("--mobile")
 let pairingRequested = false;
-
-const connectionOptions = {
-        logger: pino({ level: 'silent' }),
-        printQRInTerminal: !pairingCode, 
-        mobile: useMobile, 
-        browser: Browsers.ubuntu('Chrome'),
-        auth: {
-            creds: state.creds,
-            keys: makeCacheableSignalKeyStore(state.keys, Pino({ level: "fatal" }).child({ level: "fatal" })),
-        },
-        markOnlineOnConnect: true, 
-        generateHighQualityLinkPreview: true, 
-        getMessage: async (clave) => {
-            let jid = jidNormalizedUser(clave.remoteJid)
-            let msg = await store.loadMessage(jid, clave.id)
-            return msg?.message || undefined
-        },
-        msgRetryCounterCache,
-        msgRetryCounterMap,
-        defaultQueryTimeoutMs: 60000,   
-        version
-};
-
-global.conn = makeWASocket(connectionOptions);
-console.log('REGISTERED AT START:', conn.authState.creds.registered);
-conn.ev.on('creds.update', async () => {
-  console.log('CREDS UPDATE registered:', conn.authState.creds.registered, 'me:', conn.authState.creds.me?.id);
-  await saveCreds();
-});
-
-conn.isInit = false;
-conn.well = false;
-await new Promise(resolve => setTimeout(resolve, 500));
-conn.logger.info(`[ 😁 ] Charging...\n`);
-
-if (!opts['test']) {
-  if (global.db) {
-    setInterval(async () => {
-      if (global.db.data) await global.db.write();
-      if (opts['autocleartmp'] && (global.support || {}).find) {
-        const tmpPaths = [tmpdir(), join(__dirname, 'tmp'), join(__dirname, 'jadibts')];
-        for (const filename of tmpPaths) spawn('find', [filename, '-amin', '3', '-type', 'f', '-delete']);
-      }
-    }, 30 * 1000);
+async function requestCode() {
+  if (pairingRequested || conn.authState.creds.registered) return;
+  pairingRequested = true;
+  let numeroTelefono = String(phoneNumber).replace(/[^0-9]/g, '');
+  console.log(chalk.bgBlack(chalk.greenBright(`Pairing Number: ${numeroTelefono}`)));
+  try {
+    let codigo = await conn.requestPairingCode(numeroTelefono);
+    codigo = codigo?.match(/.{1,4}/g)?.join("-") || codigo;
+    console.log(chalk.black(chalk.bgGreen(`Your pairing code: `)), chalk.black(chalk.white(codigo)));
+  } catch (e) {
+    pairingRequested = false;
+    console.log(chalk.bgBlack(chalk.redBright(`Failed to get pairing code: ${e.message}`)));
   }
 }
-
-if (process.env.PORT || opts['server']) {
-  (await import('./server.js')).default(global.conn, PORT);
-}
-
-function clearTmp() {
-  const tmp = [join(__dirname, './tmp')];
-  const filename = [];
-  tmp.forEach((dirname) => {
-    if (!existsSync(dirname)) return;
-    readdirSync(dirname).forEach((file) => filename.push(join(dirname, file)));
-  });
-  return filename.map((file) => {
-    const stats = statSync(file);
-    if (stats.isFile() && (Date.now() - stats.mtimeMs >= 1000 * 60 * 3)) return unlinkSync(file);
-    return false;
-  });
-}
-
 async function connectionUpdate(update) {
   const {connection, lastDisconnect, isNewLogin, qr} = update;
   global.stopped = connection;
@@ -184,21 +111,7 @@ async function connectionUpdate(update) {
   if (global.db.data == null) loadDatabase();
   let reason = new Boom(lastDisconnect?.error)?.output?.statusCode;
   console.log('CONNECTION UPDATE:', connection, 'reason:', reason, 'registered:', conn.authState.creds.registered, 'qr:', !!qr);
-  if (qr && pairingCode && !conn.authState.creds.registered && !pairingRequested) {
-    pairingRequested = true;
-    let numeroTelefono = String(phoneNumber).replace(/[^0-9]/g, '');
-    console.log(chalk.bgBlack(chalk.greenBright(`Pairing Number: ${numeroTelefono}`)));
-    setTimeout(async () => {
-      try {
-        let codigo = await conn.requestPairingCode(numeroTelefono);
-        codigo = codigo?.match(/.{1,4}/g)?.join("-") || codigo;
-        console.log(chalk.black(chalk.bgGreen(`Your pairing code: `)), chalk.black(chalk.white(codigo)));
-      } catch (e) {
-        pairingRequested = false;
-        console.log(chalk.bgBlack(chalk.redBright(`Failed to get pairing code: ${e.message}`)));
-      }
-    }, 2000);
-  }
+  if (qr && pairingCode && !conn.authState.creds.registered) setTimeout(requestCode, 2000);
   if (connection === 'open') {
     global.timestamp.connect = new Date();
     console.log(chalk.yellow('[🌟] Connected successfully.'));
@@ -214,17 +127,76 @@ async function connectionUpdate(update) {
         console.log(`[ ⚠ ] Connection replaced, another session opened.`);
     } else {
         console.log(`[ ⚠ ] Connection closed reason ${reason}, reconnecting...`);
-        await global.reloadHandler(true).catch(console.error);
+        if (global.reloadHandler) await global.reloadHandler(true).catch(console.error);
     }
   }
 }
-
+const connectionOptions = {
+        logger: pino({ level: 'silent' }),
+        printQRInTerminal: !pairingCode,
+        mobile: useMobile,
+        browser: Browsers.ubuntu('Chrome'),
+        auth: {
+            creds: state.creds,
+            keys: makeCacheableSignalKeyStore(state.keys, Pino({ level: "fatal" }).child({ level: "fatal" })),
+        },
+        markOnlineOnConnect: true,
+        generateHighQualityLinkPreview: true,
+        getMessage: async (clave) => {
+            let jid = jidNormalizedUser(clave.remoteJid)
+            let msg = await store.loadMessage(jid, clave.id)
+            return msg?.message || undefined
+        },
+        msgRetryCounterCache,
+        msgRetryCounterMap,
+        defaultQueryTimeoutMs: 60000,
+        version
+};
+global.conn = makeWASocket(connectionOptions);
+console.log('REGISTERED AT START:', conn.authState.creds.registered);
+conn.connectionUpdate = connectionUpdate;
+conn.ev.on('connection.update', conn.connectionUpdate);
+conn.ev.on('creds.update', async () => {
+  console.log('CREDS UPDATE registered:', conn.authState.creds.registered, 'me:', conn.authState.creds.me?.id);
+  await saveCreds();
+});
+setTimeout(() => { if (pairingCode && !conn.authState.creds.registered) requestCode(); }, 10000);
+conn.isInit = false;
+conn.well = false;
+await new Promise(resolve => setTimeout(resolve, 500));
+conn.logger.info(`[ 😁 ] Charging...\n`);
+if (!opts['test']) {
+  if (global.db) {
+    setInterval(async () => {
+      if (global.db.data) await global.db.write();
+      if (opts['autocleartmp'] && (global.support || {}).find) {
+        const tmpPaths = [tmpdir(), join(__dirname, 'tmp'), join(__dirname, 'jadibts')];
+        for (const filename of tmpPaths) spawn('find', [filename, '-amin', '3', '-type', 'f', '-delete']);
+      }
+    }, 30 * 1000);
+  }
+}
+if (process.env.PORT || opts['server']) {
+  (await import('./server.js')).default(global.conn, PORT);
+}
+function clearTmp() {
+  const tmp = [join(__dirname, './tmp')];
+  const filename = [];
+  tmp.forEach((dirname) => {
+    if (!existsSync(dirname)) return;
+    readdirSync(dirname).forEach((file) => filename.push(join(dirname, file)));
+  });
+  return filename.map((file) => {
+    const stats = statSync(file);
+    if (stats.isFile() && (Date.now() - stats.mtimeMs >= 1000 * 60 * 3)) return unlinkSync(file);
+    return false;
+  });
+}
 process.on('uncaughtException', console.error);
 process.on('unhandledRejection', (reason) => {
   if (reason && reason.name === 'SessionError') return;
   console.error(reason);
 });
-
 let isInit = true;
 let handler = await import('./handler.js');
 global.reloadHandler = async function(restatConn) {
@@ -252,7 +224,6 @@ global.reloadHandler = async function(restatConn) {
   if (conn.onDelete) conn.ev.off('message.delete', conn.onDelete);
   if (conn.onCall) conn.ev.off('call', conn.onCall);
   if (conn.connectionUpdate) conn.ev.off('connection.update', conn.connectionUpdate);
-
   conn.welcome = '👋 ¡Welcome/to!\n@user';
   conn.bye = '👋 ¡See you later!\n@user';
   conn.spromote = '*[ ℹ️ ] @user تمت ترقيته إلى المسؤول.*';
@@ -261,14 +232,12 @@ global.reloadHandler = async function(restatConn) {
   conn.sSubject = '*[ ℹ️ ] تم تغيير اسم المجموعة.*';
   conn.sIcon = '*[ ℹ️ ] تم تغيير صورة ملف تعريف المجموعة.*';
   conn.sRevoke = '*[ ℹ️ ] تمت إعادة تعيين رابط دعوة المجموعة.*';
-
   conn.handler = handler.handler.bind(global.conn);
   conn.participantsUpdate = handler.participantsUpdate.bind(global.conn);
   conn.groupsUpdate = handler.groupsUpdate.bind(global.conn);
   conn.onDelete = handler.deleteUpdate.bind(global.conn);
   conn.onCall = handler.callUpdate.bind(global.conn);
   conn.connectionUpdate = connectionUpdate.bind(global.conn);
-
   conn.messageUpsertListener = async (update) => {
     console.log('📩 MESSAGE RECEIVED:', update.messages?.length, update.type);
     try {
@@ -286,7 +255,6 @@ global.reloadHandler = async function(restatConn) {
   isInit = false;
   return true;
 };
-
 const pluginFolder = global.__dirname(join(__dirname, './plugins/index'));
 const pluginFilter = (filename) => /\.js$/.test(filename);
 global.plugins = {};
@@ -304,7 +272,6 @@ async function filesInit() {
 }
 filesInit().then((_) => console.log('PLUGINS LOADED:', Object.keys(global.plugins).length)).catch(console.error);
 setTimeout(() => console.log('PLUGINS AFTER 15s:', Object.keys(global.plugins).length), 15000);
-
 global.reload = async (_ev, filename) => {
   if (pluginFilter(filename)) {
     const dir = global.__filename(join(pluginFolder, filename), true);
@@ -347,12 +314,8 @@ async function _quickTest() {
     spawn('find', ['--version']),
   ].map((p) => {
     return Promise.race([
-      new Promise((resolve) => {
-        p.on('close', (code) => { resolve(code !== 127); });
-      }),
-      new Promise((resolve) => {
-        p.on('error', (_) => resolve(false));
-      })]);
+      new Promise((resolve) => { p.on('close', (code) => { resolve(code !== 127); }); }),
+      new Promise((resolve) => { p.on('error', (_) => resolve(false)); })]);
   }));
   const [ffmpeg, ffprobe, ffmpegWebp, convert, magick, gm, find] = test;
   const s = global.support = {ffmpeg, ffprobe, ffmpegWebp, convert, magick, gm, find};
