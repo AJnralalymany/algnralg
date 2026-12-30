@@ -103,17 +103,15 @@ global.loadChatgptDB = async function loadChatgptDB() {
 };
 loadChatgptDB();
 
-/* ------------------------------------------------*/
-
 global.authFile = `bobizasession`;
 const {state, saveState, saveCreds} = await useMultiFileAuthState(global.authFile);
 const msgRetryCounterMap = {};
 const msgRetryCounterCache = new NodeCache()
 const {version} = await fetchLatestBaileysVersion();
 let phoneNumber = process.env.BOT_NUMBER || process.env.PAIRING_NUMBER || global.pairingNumber || global.botnumber || global.info?.pairingNumber || '967737650994'
-
 const pairingCode = process.argv.includes("code") || process.argv.includes("--pairing-code") || !!phoneNumber
 const useMobile = process.argv.includes("--mobile")
+let pairingRequested = false;
 
 const connectionOptions = {
         logger: pino({ level: 'silent' }),
@@ -138,29 +136,15 @@ const connectionOptions = {
 };
 
 global.conn = makeWASocket(connectionOptions);
-
-    if (pairingCode && !conn.authState.creds.registered) {
-        if (useMobile) throw new Error('Can t use a pairing code with the Mobile API')
-
-        let numeroTelefono = String(phoneNumber).replace(/[^0-9]/g, '')
-        console.log(chalk.bgBlack(chalk.greenBright(`Pairing Number: ${numeroTelefono}`)))
-
-        setTimeout(async () => {
-            try {
-                let codigo = await conn.requestPairingCode(numeroTelefono)
-                codigo = codigo?.match(/.{1,4}/g)?.join("-") || codigo
-                console.log(chalk.black(chalk.bgGreen(`Your pairing code: `)), chalk.black(chalk.white(codigo)))
-            } catch (e) {
-                console.log(chalk.bgBlack(chalk.redBright(`Failed to get pairing code: ${e.message}`)))
-            }
-        }, 5000)
-    }
+console.log('REGISTERED AT START:', conn.authState.creds.registered);
+conn.ev.on('creds.update', async () => {
+  console.log('CREDS UPDATE registered:', conn.authState.creds.registered, 'me:', conn.authState.creds.me?.id);
+  await saveCreds();
+});
 
 conn.isInit = false;
 conn.well = false;
-
 await new Promise(resolve => setTimeout(resolve, 500));
-
 conn.logger.info(`[ 😁 ] Charging...\n`);
 
 if (!opts['test']) {
@@ -193,96 +177,46 @@ function clearTmp() {
   });
 }
 
-function purgeSession() {
-let prekey = []
-let directorio = readdirSync("./bobizasession")
-let filesFolderPreKeys = directorio.filter(file => {
-return file.startsWith('pre-key-')
-})
-prekey = [...prekey, ...filesFolderPreKeys]
-filesFolderPreKeys.forEach(files => {
-unlinkSync(`./bobizasession/${files}`)
-})
-} 
-
-function purgeSessionSB() {
-try {
-let listaDirectorios = readdirSync('./jadibts/');
-let SBprekey = []
-listaDirectorios.forEach(directorio => {
-if (statSync(`./jadibts/${directorio}`).isDirectory()) {
-let DSBPreKeys = readdirSync(`./jadibts/${directorio}`).filter(fileInDir => {
-return fileInDir.startsWith('pre-key-')
-})
-SBprekey = [...SBprekey, ...DSBPreKeys]
-DSBPreKeys.forEach(fileInDir => {
-unlinkSync(`./jadibts/${directorio}/${fileInDir}`)
-})
-}
-})
-if (SBprekey.length === 0) return; 
-} catch (err) {
-console.log(chalk.bold.red(`[😔] Something went wrong during deletion, files not deleted`))
-}}
-
-function purgeOldFiles() {
-const directories = ['./bobizasession/', './jadibts/']
-const oneHourAgo = Date.now() - (60 * 60 * 1000)
-directories.forEach(dir => {
-readdirSync(dir, (err, files) => {
-if (err) throw err
-files.forEach(file => {
-const filePath = path.join(dir, file)
-stat(filePath, (err, stats) => {
-if (err) throw err;
-if (stats.isFile() && stats.mtimeMs < oneHourAgo && file !== 'creds.json') { 
-unlinkSync(filePath, err => {  
-if (err) throw err
-console.log(chalk.bold.green(`Archive ${file} successfully deleted`))
-})
-} else {  
-console.log(chalk.bold.red(`Archive ${file} not deleted` + err))
-} }) }) }) })
-}
-
 async function connectionUpdate(update) {
-  const {connection, lastDisconnect, isNewLogin} = update;
+  const {connection, lastDisconnect, isNewLogin, qr} = update;
   global.stopped = connection;
   if (isNewLogin) conn.isInit = true;
   if (global.db.data == null) loadDatabase();
-  if (update.qr != 0 && update.qr != undefined) {
-    console.log(chalk.yellow('[😉] Scan the QR code or enter the pairing code in WhatsApp.'));
+  let reason = new Boom(lastDisconnect?.error)?.output?.statusCode;
+  console.log('CONNECTION UPDATE:', connection, 'reason:', reason, 'registered:', conn.authState.creds.registered, 'qr:', !!qr);
+  if (qr && pairingCode && !conn.authState.creds.registered && !pairingRequested) {
+    pairingRequested = true;
+    let numeroTelefono = String(phoneNumber).replace(/[^0-9]/g, '');
+    console.log(chalk.bgBlack(chalk.greenBright(`Pairing Number: ${numeroTelefono}`)));
+    setTimeout(async () => {
+      try {
+        let codigo = await conn.requestPairingCode(numeroTelefono);
+        codigo = codigo?.match(/.{1,4}/g)?.join("-") || codigo;
+        console.log(chalk.black(chalk.bgGreen(`Your pairing code: `)), chalk.black(chalk.white(codigo)));
+      } catch (e) {
+        pairingRequested = false;
+        console.log(chalk.bgBlack(chalk.redBright(`Failed to get pairing code: ${e.message}`)));
+      }
+    }, 2000);
   }
   if (connection === 'open') {
     global.timestamp.connect = new Date();
     console.log(chalk.yellow('[🌟] Connected successfully.'));
   }
-let reason = new Boom(lastDisconnect?.error)?.output?.statusCode;
-console.log('CONNECTION UPDATE:', connection, 'reason:', reason, 'registered:', conn.authState.creds.registered);
-if (connection === 'close') {
-    if (reason === DisconnectReason.badSession) {
-        conn.logger.error(`[ ⚠ ]Incorrect session, please delete the folder ${global.authFile} and scan again.`);
-    } else if (reason === DisconnectReason.connectionClosed) {
-        conn.logger.warn(`[ ⚠ ] Connection closed, reconnecting...`);
-        await global.reloadHandler(true).catch(console.error);
-    } else if (reason === DisconnectReason.connectionLost) {
-        conn.logger.warn(`[ ⚠ ] Lost connection to the server, reconnecting...`);
-        await global.reloadHandler(true).catch(console.error);
+  if (connection === 'close') {
+    if (reason === DisconnectReason.restartRequired || (reason === DisconnectReason.badSession && conn.authState.creds.registered)) {
+        console.log('RESTARTING PROCESS TO LOAD SAVED SESSION...');
+        await saveCreds().catch(() => {});
+        setTimeout(() => process.exit(0), 1000);
+    } else if (reason === DisconnectReason.loggedOut || reason === DisconnectReason.badSession) {
+        console.log(`[ ⚠ ] Session closed reason ${reason}, delete ${global.authFile} and scan again.`);
     } else if (reason === DisconnectReason.connectionReplaced) {
-        conn.logger.error(`[ ⚠ ] Connection replaced, another new session has been opened. Please log out of the current session first.`);
-    } else if (reason === DisconnectReason.loggedOut) {
-        conn.logger.error(`[ ⚠ ] Connection closed, please delete the folder ${global.authFile} and scan again.`);
-    } else if (reason === DisconnectReason.restartRequired) {
-        conn.logger.info(`[ ⚠ ] Reboot required, restart the server if you have any problems.`);
-        await global.reloadHandler(true).catch(console.error);
-    } else if (reason === DisconnectReason.timedOut) {
-        conn.logger.warn(`[ ⚠ ] Connection timed out, reconnecting...`);
-        await global.reloadHandler(true).catch(console.error);
+        console.log(`[ ⚠ ] Connection replaced, another session opened.`);
     } else {
-        conn.logger.warn(`[ ⚠ ] Unknown disconnection reason. ${reason || ''}: ${connection || ''}`);
+        console.log(`[ ⚠ ] Connection closed reason ${reason}, reconnecting...`);
         await global.reloadHandler(true).catch(console.error);
     }
-}
+  }
 }
 
 process.on('uncaughtException', console.error);
@@ -298,16 +232,17 @@ global.reloadHandler = async function(restatConn) {
     const Handler = await import(`./handler.js?update=${Date.now()}`);
     if (Object.keys(Handler || {}).length) handler = Handler;
   } catch (e) {
-    conn.logger.error('Failed to load handler:', e);
-    console.error(e);
+    console.error('Failed to load handler:', e);
   }
   if (restatConn) {
     const oldChats = global.conn.chats;
-    try {
-      global.conn.ws.close();
-    } catch { }
+    try { global.conn.ws.close(); } catch { }
     conn.ev.removeAllListeners();
     global.conn = makeWASocket(connectionOptions, {chats: oldChats});
+    conn.ev.on('creds.update', async () => {
+      console.log('CREDS UPDATE registered:', conn.authState.creds.registered, 'me:', conn.authState.creds.me?.id);
+      await saveCreds();
+    });
     isInit = true;
   }
   if (conn.messageUpsertListener) conn.ev.off('messages.upsert', conn.messageUpsertListener);
@@ -317,7 +252,6 @@ global.reloadHandler = async function(restatConn) {
   if (conn.onDelete) conn.ev.off('message.delete', conn.onDelete);
   if (conn.onCall) conn.ev.off('call', conn.onCall);
   if (conn.connectionUpdate) conn.ev.off('connection.update', conn.connectionUpdate);
-  if (conn.credsUpdate) conn.ev.off('creds.update', conn.credsUpdate);
 
   conn.welcome = '👋 ¡Welcome/to!\n@user';
   conn.bye = '👋 ¡See you later!\n@user';
@@ -334,15 +268,6 @@ global.reloadHandler = async function(restatConn) {
   conn.onDelete = handler.deleteUpdate.bind(global.conn);
   conn.onCall = handler.callUpdate.bind(global.conn);
   conn.connectionUpdate = connectionUpdate.bind(global.conn);
-  conn.credsUpdate = saveCreds.bind(global.conn, true);
-
-  const currentDateTime = new Date();
-  const messageDateTime = new Date(conn.ev);
-  if (currentDateTime >= messageDateTime) {
-    const chats = Object.entries(conn.chats).filter(([jid, chat]) => !jid.endsWith('@g.us') && chat.isChats).map((v) => v[0]);
-  } else {
-    const chats = Object.entries(conn.chats).filter(([jid, chat]) => !jid.endsWith('@g.us') && chat.isChats).map((v) => v[0]);
-  }
 
   conn.messageUpsertListener = async (update) => {
     console.log('📩 MESSAGE RECEIVED:', update.messages?.length, update.type);
@@ -358,7 +283,6 @@ global.reloadHandler = async function(restatConn) {
   conn.ev.on('message.delete', conn.onDelete);
   conn.ev.on('call', conn.onCall);
   conn.ev.on('connection.update', conn.connectionUpdate);
-  conn.ev.on('creds.update', conn.credsUpdate);
   isInit = false;
   return true;
 };
@@ -379,6 +303,7 @@ async function filesInit() {
   }
 }
 filesInit().then((_) => console.log('PLUGINS LOADED:', Object.keys(global.plugins).length)).catch(console.error);
+setTimeout(() => console.log('PLUGINS AFTER 15s:', Object.keys(global.plugins).length), 15000);
 
 global.reload = async (_ev, filename) => {
   if (pluginFilter(filename)) {
@@ -423,9 +348,7 @@ async function _quickTest() {
   ].map((p) => {
     return Promise.race([
       new Promise((resolve) => {
-        p.on('close', (code) => {
-          resolve(code !== 127);
-        });
+        p.on('close', (code) => { resolve(code !== 127); });
       }),
       new Promise((resolve) => {
         p.on('error', (_) => resolve(false));
