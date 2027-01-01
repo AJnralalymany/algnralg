@@ -1,7 +1,9 @@
 let handler = m => m
 
 export async function all(m) {
-  let user = global.db.data.users[m.sender]
+  if (!m?.chat || !m?.sender) return
+  let user = global.db?.data?.users?.[m.sender]
+  if (!user) return
   if (m.chat.endsWith('broadcast')) return
 
   if (user.premiumTime != 0 && user.premium && new Date() * 1 >= user.premiumTime) {
